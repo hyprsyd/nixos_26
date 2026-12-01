@@ -122,6 +122,19 @@
     };
     # Login shell only. Prompt, aliases, and plugins live in home.nix.
     zsh.enable = true;
+    git = {
+      enable = true;
+      config = {
+        credential."https://github.com".helper = [
+          ""
+          "!${lib.getExe pkgs.gh} auth git-credential"
+        ];
+        credential."https://gist.github.com".helper = [
+          ""
+          "!${lib.getExe pkgs.gh} auth git-credential"
+        ];
+      };
+    };
     mtr.enable = true;
     gnupg.agent = {
       enable = true;
@@ -143,7 +156,7 @@
       gtkmm3
       gsettings-qt
       neovim
-      git
+      gh
       glib
       polkit_gnome
       tailscale

@@ -123,7 +123,7 @@
                 # Only commit and push if flake.lock (or other files) actually changed
                 if ! sudo git diff --cached --quiet; then
                   sudo git commit -s -m "incremental"
-                  sudo git push || echo "Warning: git push failed, continuing with rebuild..."
+                  sudo GIT_TERMINAL_PROMPT=0 git push || echo "Warning: git push failed, continuing with rebuild..."
                 else
                   echo "No flake changes to commit; skipping git commit/push."
                 fi
@@ -196,7 +196,6 @@
 
     git
     git-lfs
-    gh
     wget
     curl
     tree
