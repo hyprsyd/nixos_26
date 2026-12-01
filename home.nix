@@ -157,8 +157,58 @@
     force = true;
   };
 
+  xdg.mimeApps = {
+    enable = true;
+    defaultApplications = {
+      "text/markdown" = [ "marktext.desktop" ];
+      "text/x-markdown" = [ "marktext.desktop" ];
+
+      # Preserved existing defaults from ~/.config/mimeapps.list
+      "x-scheme-handler/http" = [ "zen.desktop" ];
+      "x-scheme-handler/https" = [ "zen.desktop" ];
+      "x-scheme-handler/chrome" = [ "zen.desktop" ];
+      "text/html" = [ "zen.desktop" ];
+      "application/x-extension-htm" = [ "zen.desktop" ];
+      "application/x-extension-html" = [ "zen.desktop" ];
+      "application/x-extension-shtml" = [ "zen.desktop" ];
+      "application/xhtml+xml" = [ "zen.desktop" ];
+      "application/x-extension-xhtml" = [ "zen.desktop" ];
+      "application/x-extension-xht" = [ "zen.desktop" ];
+      "x-scheme-handler/antigravity" = [ "antigravity.desktop" ];
+      "x-scheme-handler/bruno" = [ "bruno.desktop" ];
+      "x-scheme-handler/postman" = [ "Postman.desktop" ];
+      "x-scheme-handler/web+msteams" = [ "teams-for-linux.desktop" ];
+    };
+    associations.added = {
+      "text/markdown" = [ "marktext.desktop" ];
+      "text/x-markdown" = [ "marktext.desktop" ];
+      "x-scheme-handler/http" = [
+        "zen.desktop"
+        "firefox.desktop"
+      ];
+      "x-scheme-handler/https" = [
+        "zen.desktop"
+        "firefox.desktop"
+      ];
+      "x-scheme-handler/chrome" = [
+        "zen.desktop"
+        "firefox.desktop"
+      ];
+      "text/html" = [ "zen.desktop" ];
+      "application/x-extension-htm" = [ "zen.desktop" ];
+      "application/x-extension-html" = [ "zen.desktop" ];
+      "application/x-extension-shtml" = [ "zen.desktop" ];
+      "application/xhtml+xml" = [ "zen.desktop" ];
+      "application/x-extension-xhtml" = [ "zen.desktop" ];
+      "application/x-extension-xht" = [ "zen.desktop" ];
+      "x-scheme-handler/antigravity" = [ "antigravity.desktop" ];
+      "x-scheme-handler/web+msteams" = [ "teams-for-linux.desktop" ];
+    };
+  };
+
   home.packages = with pkgs; [
     neovim
+    marktext
     claude-code.packages.${pkgs.stdenv.hostPlatform.system}.default
     alacritty
     foot
@@ -219,6 +269,7 @@
     gimp
     spotify
     spotify-tray
+    playerctl
     gopls
     nodejs_22
     nodenv

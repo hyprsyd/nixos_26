@@ -91,6 +91,10 @@
 
   users = {
     defaultUserShell = pkgs.zsh;
+    # Pin rtkit outside the 400-999 dynamic system-user range so non-userns containers
+    # (e.g. containers.media's nsncd on UID 997) cannot exhaust rtkit's internal RLIMIT_NPROC=3.
+    users.rtkit.uid = 45;
+    groups.rtkit.gid = 45;
     users.sid = {
       isNormalUser = true;
       extraGroups = [
