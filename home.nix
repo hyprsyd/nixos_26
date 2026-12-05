@@ -24,6 +24,29 @@
       vaults.notes.target = "Documents/Obsidian";
     };
 
+    zellij = {
+      enable = true;
+      extraConfig = ''
+        default_mode "locked"
+        default_layout "compact"
+        theme "gruvbox-dark"
+        on_force_close "quit"
+        copy_command "wl-copy"
+        mouse_mode true
+        pane_frames false
+        support_kitty_keyboard_protocol true
+
+        keybinds preset="unlock-first" {
+          locked {
+            bind "Alt Enter" { NewPane; }
+          }
+          normal {
+            bind "Alt Enter" { NewPane; SwitchToMode "locked"; }
+          }
+        }
+      '';
+    };
+
     zsh = {
       enable = true;
       enableCompletion = true;
@@ -253,7 +276,6 @@
     jq
     yq
     eza
-    tmux
     ripgrep
     fd
     unzip

@@ -266,4 +266,11 @@
 
   # Prevent rapid multi-interface resolvconf updates at boot from tripping nscd start-limit-hit
   systemd.services.nscd.unitConfig.StartLimitBurst = 30;
+
+  # Provide /bin/bash symlink for tools and sandboxes expecting an FHS bash path
+  system.activationScripts.binbash = ''
+    mkdir -m 0755 -p /bin
+    ln -sfn ${pkgs.bashInteractive}/bin/bash /bin/.bash.tmp
+    mv -f /bin/.bash.tmp /bin/bash
+  '';
 }
