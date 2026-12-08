@@ -1,0 +1,20 @@
+{
+  "antigravity": {
+    "version": "2.39.0",
+    "buildId": "6460267027103744",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.39.0-6460267027103744/linux-x64/Antigravity.tar.gz",
+    "hash": "sha256-DzK2Kp/Gpy9lsz8HluDEqhrhmfemnAWB3sNsXvkphqA="
+  },
+  "antigravity-ide": {
+    "version": "2.10.0",
+    "buildId": "5643617398816768",
+    "url": "https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.10.0-5643617398816768/linux-x64/Antigravity%20IDE.tar.gz",
+    "hash": "sha256-+V1gNio0LnoZGGgltN3lfVAx650cggUZqWftL8gk0J0="
+  },
+  "antigravity-cli": {
+    "version": "1.5.26",
+    "buildId": "5842117080252416",
+    "url": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.26-5842117080252416/linux-x64/cli_linux_x64.tar.gz",
+    "hash": "sha512-Mp5gdYJrEwR3FAzFPRnFHckjNtQXKDkC0zQUoL704/vJxQTJPYwxdO1eJEnZN47f/vuurKDAocQKSy+3T7f+gQ=="
+  }
+}

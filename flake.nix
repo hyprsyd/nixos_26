@@ -7,8 +7,8 @@
       url = "github:nix-community/home-manager";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    antigravity-nix = {
-      url = "github:jacopone/antigravity-nix";
+    antigravity = {
+      url = "path:./antigravity";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     zen-browser = {
@@ -40,12 +40,14 @@
       self,
       nixpkgs,
       home-manager,
-      antigravity-nix,
+      antigravity,
       zen-browser,
       claude-code,
       ...
     }:
     {
+      apps.x86_64-linux.update-antigravity = antigravity.apps.x86_64-linux.update;
+
       nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
@@ -61,7 +63,7 @@
             home-manager.useUserPackages = true;
             home-manager.backupFileExtension = "hm-backup";
             home-manager.extraSpecialArgs = {
-              inherit antigravity-nix zen-browser claude-code;
+              inherit antigravity zen-browser claude-code;
             };
             home-manager.users.sid = ./home.nix;
           }

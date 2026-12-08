@@ -2,7 +2,7 @@
   config,
   lib,
   pkgs,
-  antigravity-nix,
+  antigravity,
   zen-browser,
   claude-code,
   ...
@@ -140,6 +140,7 @@
                 set -e
                 cd /etc/nixos
 
+                sudo nix run .#update-antigravity -- /etc/nixos/antigravity/versions.json
                 sudo nix flake update
                 sudo git add .
 
@@ -197,7 +198,7 @@
       "application/xhtml+xml" = [ "zen.desktop" ];
       "application/x-extension-xhtml" = [ "zen.desktop" ];
       "application/x-extension-xht" = [ "zen.desktop" ];
-      "x-scheme-handler/antigravity" = [ "antigravity.desktop" ];
+      "x-scheme-handler/antigravity" = [ "antigravity-hub.desktop" ];
       "x-scheme-handler/bruno" = [ "bruno.desktop" ];
       "x-scheme-handler/postman" = [ "Postman.desktop" ];
       "x-scheme-handler/web+msteams" = [ "teams-for-linux.desktop" ];
@@ -224,7 +225,7 @@
       "application/xhtml+xml" = [ "zen.desktop" ];
       "application/x-extension-xhtml" = [ "zen.desktop" ];
       "application/x-extension-xht" = [ "zen.desktop" ];
-      "x-scheme-handler/antigravity" = [ "antigravity.desktop" ];
+      "x-scheme-handler/antigravity" = [ "antigravity-hub.desktop" ];
       "x-scheme-handler/web+msteams" = [ "teams-for-linux.desktop" ];
     };
   };
@@ -260,12 +261,10 @@
     bruno-cli
     zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.default
 
-    # Antigravity CLI and FHS IDE (with Chromium override; removed conflicting no-fhs build)
-    antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-cli
-    (antigravity-nix.packages.${pkgs.stdenv.hostPlatform.system}.google-antigravity-ide.override {
-      browserPkg = zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.default;
-      useUserProfile = false;
-    })
+    # Self-managed Google Antigravity suite (Hub, FHS IDE, CLI)
+    antigravity.packages.${pkgs.stdenv.hostPlatform.system}.antigravity
+    antigravity.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-ide
+    antigravity.packages.${pkgs.stdenv.hostPlatform.system}.antigravity-cli
 
     git
     git-lfs

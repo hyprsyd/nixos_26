@@ -152,6 +152,8 @@
   };
 
   environment = {
+    # Materialize CA bundle as a regular file so Antigravity Hub's sbox (localcert) does not hit a dangling /nix/store symlink
+    etc."ssl/certs/ca-certificates.crt".mode = "0444";
     sessionVariables.NIXOS_OZONE_WL = "1";
     systemPackages = with pkgs; [
       openssl
