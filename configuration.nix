@@ -251,6 +251,8 @@
       enable = true;
       x11Support = false;
       settings = {
+        # shortcut: workaround for nixpkgs#602271 (ly.nix references finalConfig.tty); remove once nixos-unstable updates past 39b5f66
+        tty = lib.mkDefault 1;
         animation = "matrix";
         clock = "%a %d %b %H:%M";
         default_input = "login";
