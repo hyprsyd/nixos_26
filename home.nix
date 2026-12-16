@@ -140,6 +140,19 @@
                 set -e
                 cd /etc/nixos
 
+                # Bypass ISP Fastly congestion during updates via WARP WireGuard tunnel_only (leaves local DNS untouched)
+                if command -v warp-cli >/dev/null 2>&1 && systemctl is-active --quiet cloudflare-warp; then
+                  sudo warp-cli --accept-tos registration show >/dev/null 2>&1 || sudo warp-cli --accept-tos registration new >/dev/null
+                  sudo warp-cli --accept-tos mode tunnel_only >/dev/null
+                  sudo warp-cli --accept-tos tunnel protocol set WireGuard >/dev/null
+                  sudo warp-cli --accept-tos connect >/dev/null
+                  trap 'sudo warp-cli --accept-tos disconnect >/dev/null 2>&1 || true' EXIT
+                  for _ in {1..15}; do
+                    warp-cli --accept-tos status 2>/dev/null | grep -q "Connected" && break
+                    sleep 0.5
+                  done
+                fi
+
                 sudo nix run .#update-antigravity -- /etc/nixos/antigravity/versions.json
                 sudo nix flake update
                 sudo git add .

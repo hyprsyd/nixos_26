@@ -40,10 +40,10 @@
 
     # Lower priority number = queried first
     substituters = [
-      "https://mirrors.ustc.edu.cn/nix-channels/store?priority=10"
-      "https://cache.nixos.org?priority=30"
+      "https://cache.nixos.org?priority=10"
       "https://nix-community.cachix.org?priority=40"
       "https://claude-code.cachix.org?priority=41"
+      "https://mirrors.ustc.edu.cn/nix-channels/store?priority=50"
     ];
 
     trusted-public-keys = [
@@ -234,6 +234,11 @@
       pkgs.gnome-keyring
     ];
     tailscale.enable = true;
+    cloudflare-warp = {
+      enable = true;
+      package = pkgs.cloudflare-warp.override { headless = true; };
+      openFirewall = false;
+    };
     printing.enable = true;
     openssh = {
       enable = true;
@@ -269,6 +274,7 @@
 
   # Prevent rapid multi-interface resolvconf updates at boot from tripping nscd start-limit-hit
   systemd.services.nscd.unitConfig.StartLimitBurst = 30;
+
 
   # Provide /bin/bash symlink for tools and sandboxes expecting an FHS bash path
   system.activationScripts.binbash = ''
