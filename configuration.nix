@@ -58,6 +58,11 @@
   };
 
   boot = {
+    binfmt = {
+      emulatedSystems = [ "aarch64-linux" ];
+      # Preloads static qemu-aarch64 with kernel 'F' (fixBinary) so Docker --platform linux/arm64 and chroots also work.
+      preferStaticEmulators = true;
+    };
     loader = {
       systemd-boot.enable = true;
       efi.canTouchEfiVariables = true;
@@ -177,6 +182,7 @@
 
   fonts.packages = with pkgs; [ meslo-lgs-nf ];
   virtualisation.docker.enable = true;
+  systemd.services.docker.unitConfig.RequiresMountsFor = "/var/lib/docker";
 
   security = {
     rtkit.enable = true; # Required for PipeWire audio threads to get realtime priority
@@ -193,6 +199,11 @@
       size = 16 * 1024; # 16 GiB
     }
   ];
+
+  fileSystems."/var/lib/docker" = {
+    device = "zhome/docker";
+    fsType = "zfs";
+  };
 
   fileSystems."/home/sid/mnt" = {
     device = "/dev/disk/by-uuid/6d8a6aa4-9cec-4865-9b51-b1a20100051d";
@@ -275,11 +286,10 @@
   # Prevent rapid multi-interface resolvconf updates at boot from tripping nscd start-limit-hit
   systemd.services.nscd.unitConfig.StartLimitBurst = 30;
 
-
   # Provide /bin/bash symlink for tools and sandboxes expecting an FHS bash path
   system.activationScripts.binbash = ''
-    mkdir -m 0755 -p /bin
-    ln -sfn ${pkgs.bashInteractive}/bin/bash /bin/.bash.tmp
-    mv -f /bin/.bash.tmp /bin/bash
+    mkdir -m 0755 -p /usr/bin
+    ln -sfn ${pkgs.bashInteractive}/bin/bash /usr/bin/.bash.tmp
+    mv -f /usr/bin/.bash.tmp /usr/bin/bash
   '';
 }

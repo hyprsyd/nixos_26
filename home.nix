@@ -35,13 +35,16 @@
         mouse_mode true
         pane_frames false
         support_kitty_keyboard_protocol true
+        show_startup_tips false
 
         keybinds preset="unlock-first" {
           locked {
             bind "Alt Enter" { NewPane; }
+            bind "Alt q" { CloseFocus; }
           }
           normal {
             bind "Alt Enter" { NewPane; SwitchToMode "locked"; }
+            bind "Alt q" { CloseFocus; SwitchToMode "locked"; }
           }
         }
       '';
