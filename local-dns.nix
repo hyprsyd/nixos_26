@@ -72,6 +72,10 @@ let
       add_nat_rule iptables OUTPUT -d 127.0.0.1/32 -p tcp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
       add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.10/32 -p udp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
       add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.10/32 -p tcp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
+      add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.20/32 -p udp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
+      add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.20/32 -p tcp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
+      add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.30/32 -p udp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
+      add_nat_rule iptables PREROUTING -i ve-+ -d 192.168.100.30/32 -p tcp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
       add_nat_rule ip6tables OUTPUT -d ::1/128 -p udp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
       add_nat_rule ip6tables OUTPUT -d ::1/128 -p tcp --dport 53 -m comment --comment dns-rescue-bypass -j REDIRECT --to-ports 5335
     fi
@@ -119,7 +123,7 @@ in
     enableRootTrustAnchor = true;
     settings = {
       server = {
-        interface = [ "127.0.0.1" "::1" "192.168.100.10" ];
+        interface = [ "127.0.0.1" "::1" "192.168.100.10" "192.168.100.20" "192.168.100.30" ];
         port = 5335;
         ip-freebind = true;
         access-control = [
@@ -183,6 +187,8 @@ in
           "127.0.0.1"
           "::1"
           "192.168.100.10"
+          "192.168.100.20"
+          "192.168.100.30"
         ];
         port = 53;
         upstream_dns = [ "127.0.0.1:5335" ];
@@ -246,6 +252,16 @@ in
 
   # Ensure Unbound & AdGuard Home start before containers.media (prevents ACME race during activation/boot)
   systemd.services."container@media" = {
+    after = [ "unbound.service" "adguardhome.service" ];
+    wants = [ "unbound.service" "adguardhome.service" ];
+  };
+
+  systemd.services."container@mail" = {
+    after = [ "unbound.service" "adguardhome.service" ];
+    wants = [ "unbound.service" "adguardhome.service" ];
+  };
+
+  systemd.services."container@llm" = {
     after = [ "unbound.service" "adguardhome.service" ];
     wants = [ "unbound.service" "adguardhome.service" ];
   };

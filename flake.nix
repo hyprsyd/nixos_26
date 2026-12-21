@@ -19,6 +19,10 @@
     claude-code = {
       url = "github:sadjow/claude-code-nix";
     };
+    jellymail = {
+      url = "git+file:///home/sid/projects/jellymail";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   nixConfig = {
@@ -43,6 +47,7 @@
       antigravity,
       zen-browser,
       claude-code,
+      jellymail,
       ...
     }:
     {
@@ -50,10 +55,13 @@
 
       nixosConfigurations.workstation = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
+        specialArgs = { inherit jellymail; };
         modules = [
           ./configuration.nix
           ./local-dns.nix
           ./media-container.nix
+          ./mail-container.nix
+          ./llm-container.nix
           {
             nixpkgs.overlays = [ claude-code.overlays.default ];
           }
