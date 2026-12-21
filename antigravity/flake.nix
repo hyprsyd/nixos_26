@@ -15,14 +15,20 @@
       };
       versions = builtins.fromJSON (builtins.readFile ./versions.json);
 
-      antigravity = pkgs.antigravity-hub.overrideAttrs {
+      antigravity = pkgs.antigravity-hub.overrideAttrs (old: {
         version = versions.antigravity.version;
         src = pkgs.fetchurl {
           name = "Antigravity-${versions.antigravity.version}.tar.gz";
           url = versions.antigravity.url;
           hash = versions.antigravity.hash;
         };
-      };
+        # Upstream renamed the Linux binary from antigravity to antigravity-app in 2.42.0
+        postFixup =
+          builtins.replaceStrings
+            [ "$out/share/antigravity/antigravity " ]
+            [ "$out/share/antigravity/antigravity-app " ]
+            (old.postFixup or "");
+      });
 
       antigravity-ide-unwrapped = pkgs.antigravity-ide.overrideAttrs (old: {
         version = versions.antigravity-ide.version;
