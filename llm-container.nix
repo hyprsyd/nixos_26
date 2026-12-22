@@ -32,6 +32,32 @@ let
     sync_repo "sa_notification" "https://github.com/scholarsadda/sa_notification.git" "main"
   '';
 
+  llmSataPhyProbeScript = pkgs.writeShellScript "llm-sata-phy-probe" ''
+    set -euo pipefail
+    export PATH="${lib.makeBinPath [ pkgs.coreutils pkgs.gnugrep ]}"
+    OUT_DIR="/run/llm-triage-host-watchdog"
+    TMP="$OUT_DIR/sataphy.txt.tmp"
+    OUT="$OUT_DIR/sataphy.txt"
+    mkdir -p "$OUT_DIR"
+    : > "$TMP"
+    shopt -s nullglob
+    for id_path in /dev/disk/by-id/ata-*; do
+      case "$id_path" in *-part*) continue ;; esac
+      dev="$(readlink -f "$id_path" || true)"
+      [ -b "$dev" ] || continue
+      kname="$(basename "$dev")"
+      case "$kname" in sd*) ;; *) continue ;; esac
+      sys_real="$(readlink -f "/sys/block/$kname" || true)"
+      ata_port="$(printf '%s\n' "$sys_real" | grep -oE 'ata[0-9]+' | head -n1 || echo unknown)"
+      id_name="$(basename "$id_path")"
+      printf '=== DRIVE %s %s %s ===\n' "$ata_port" "$kname" "$id_name" >> "$TMP"
+      # smartctl exits non-zero bitmask when historical error log entries exist; ignore exit status
+      "${pkgs.smartmontools}/bin/smartctl" -l sataphy "$dev" >> "$TMP" 2>&1 || true
+    done
+    chmod 0644 "$TMP"
+    mv -f "$TMP" "$OUT"
+  '';
+
   llmTriagePkg = pkgs.writers.writePython3Bin "llm-triage" { doCheck = false; } ''
     import argparse
     from datetime import date, datetime
@@ -108,6 +134,11 @@ let
     VDEV_ROW_RE = re.compile(
         r"^\s+(\S+)\s+(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED)\s+(\d+)\s+(\d+)\s+(\d+)\b"
     )
+    SATA_SPD_RE = re.compile(r"(\d+(?:\.\d+)?)\s*Gbps", re.IGNORECASE)
+    SATA_FORCE_SPD_RE = re.compile(r"^(?:(\d+)(?:\.\d+)?:)?(\d+(?:\.\d+)?)Gbps$", re.IGNORECASE)
+    SATAPHY_ROW_RE = re.compile(r"^(0x[0-9a-fA-F]+)\s+\d+\s+(\d+)\s+(.*)$")
+    SATAPHY_CRC_IDS = ("0x0001", "0x000b", "0x000d")
+    SATAPHY_PHYRDY_ID = "0x0009"
     ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
     BLOCKED_SECRET_SEGMENTS = {
         ".env",
@@ -866,7 +897,129 @@ let
         return "zpool: " + (", ".join(summary) if summary else "parsed"), issues
 
 
-    def collect_host_health() -> tuple[str, list[str]]:
+    def parse_cmdline_sata_caps(cmdline: str) -> tuple[float | None, dict[str, float]]:
+        global_cap: float | None = None
+        per_port_caps: dict[str, float] = {}
+        for tok in (cmdline or "").split():
+            if not tok.startswith("libata.force="):
+                continue
+            raw_val = tok.split("=", 1)[1]
+            for item in raw_val.split(","):
+                m = SATA_FORCE_SPD_RE.match(item.strip())
+                if not m:
+                    continue
+                port_s, spd_s = m.groups()
+                spd = float(spd_s)
+                if port_s is None:
+                    global_cap = spd
+                else:
+                    per_port_caps[f"ata{int(port_s)}"] = spd
+        return global_cap, per_port_caps
+
+
+    def parse_sataphy_dump(text: str) -> dict[str, dict]:
+        drives: dict[str, dict] = {}
+        cur_id: str | None = None
+        for raw in (text or "").splitlines():
+            line = raw.strip()
+            if line.startswith("=== DRIVE ") and line.endswith(" ==="):
+                parts = line[10:-4].split()
+                if len(parts) == 3:
+                    port, kname, by_id = parts
+                    cur_id = by_id
+                    drives[cur_id] = {"port": port, "kname": kname, "counters": {}, "labels": {}}
+                else:
+                    cur_id = None
+                continue
+            if cur_id is None:
+                continue
+            m = SATAPHY_ROW_RE.match(line)
+            if m:
+                cid = m.group(1).lower()
+                drives[cur_id]["counters"][cid] = int(m.group(2))
+                drives[cur_id]["labels"][cid] = m.group(3).strip()
+        return drives
+
+
+    def evaluate_sata_health(
+        links: dict[str, str],
+        sataphy_current: dict[str, dict],
+        prev_state: dict,
+        boot_id: str,
+        cmdline: str,
+    ) -> tuple[list[str], list[str], dict]:
+        global_cap, per_port_caps = parse_cmdline_sata_caps(cmdline)
+        prev_boot = prev_state.get("boot_id")
+        prev_drives = prev_state.get("drives", {})
+        prev_downshifts = prev_state.get("downshifts", {})
+        new_drives = {k: dict(v) for k, v in prev_drives.items() if isinstance(v, dict)}
+        new_downshifts = {k: dict(v) for k, v in prev_downshifts.items() if isinstance(v, dict)}
+        summary_lines: list[str] = []
+        issues: list[str] = []
+
+        link_parts: list[str] = []
+        for port, spd_str in sorted(links.items()):
+            m = SATA_SPD_RE.search(spd_str or "")
+            if not m:
+                continue
+            actual = float(m.group(1))
+            expected = per_port_caps.get(port, global_cap if global_cap is not None else 6.0)
+            if actual < expected:
+                link_parts.append(f"{port}={spd_str}(downshifted)")
+                marker = {"boot_id": boot_id, "spd": spd_str}
+                if prev_downshifts.get(port) != marker:
+                    issues.append(f"SATA link downshift: {port} at {spd_str} (expected >= {expected:.1f} Gbps)")
+                new_downshifts[port] = marker
+            else:
+                link_parts.append(f"{port}={spd_str}")
+                new_downshifts.pop(port, None)
+        if link_parts:
+            summary_lines.append("sata_links: " + ", ".join(link_parts))
+
+        phy_parts: list[str] = []
+        for by_id, info in sorted(sataphy_current.items()):
+            port = info["port"]
+            kname = info["kname"]
+            c = info["counters"]
+            labels = info["labels"]
+            if not c:
+                continue
+            phy_parts.append(
+                f"{port}({kname}):crc={c.get('0x000b', 0)}/{c.get('0x000d', 0)},"
+                f"icrc={c.get('0x0001', 0)},phyrdy={c.get('0x0009', 0)}"
+            )
+            prev_info = prev_drives.get(by_id)
+            if isinstance(prev_info, dict):
+                pc = prev_info.get("counters", {})
+                for cid in SATAPHY_CRC_IDS:
+                    if cid in c and cid in pc and c[cid] > pc[cid]:
+                        issues.append(
+                            f"SATA PHY {port} ({kname}, {by_id}) {cid} ({labels.get(cid, 'CRC')}) "
+                            f"+{c[cid] - pc[cid]} (now {c[cid]})"
+                        )
+                if (
+                    prev_boot == boot_id
+                    and SATAPHY_PHYRDY_ID in c
+                    and SATAPHY_PHYRDY_ID in pc
+                    and c[SATAPHY_PHYRDY_ID] > pc[SATAPHY_PHYRDY_ID]
+                ):
+                    issues.append(
+                        f"SATA PHY {port} ({kname}, {by_id}) mid-boot PhyRdy->PhyNRdy (0x0009) "
+                        f"+{c[SATAPHY_PHYRDY_ID] - pc[SATAPHY_PHYRDY_ID]} (now {c[SATAPHY_PHYRDY_ID]})"
+                    )
+            new_drives[by_id] = {
+                "port": port,
+                "kname": kname,
+                "counters": {k: c[k] for k in (*SATAPHY_CRC_IDS, SATAPHY_PHYRDY_ID) if k in c},
+            }
+        if phy_parts:
+            summary_lines.append("sata_phy: " + ", ".join(phy_parts))
+
+        new_state = {"boot_id": boot_id, "drives": new_drives, "downshifts": new_downshifts}
+        return summary_lines, issues, new_state
+
+
+    def collect_host_health(state_dir: Path | None = None) -> tuple[str, list[str]]:
         lines: list[str] = ["=== HOST HEALTH SNAPSHOT ==="]
         issues: list[str] = []
 
@@ -1013,6 +1166,45 @@ let
                     elif chip == "nvme" and temp_c >= 70.0:
                         issues.append(f"High NVMe temp: {chip}/{label} at {temp_c:.1f}C")
         lines.append("temps: " + (", ".join(temp_parts) if temp_parts else "none"))
+
+        try:
+            sata_links: dict[str, str] = {}
+            ata_link_root = Path("/sys/class/ata_link")
+            if ata_link_root.exists():
+                for ldir in sorted(ata_link_root.glob("link*")):
+                    real = os.path.realpath(ldir)
+                    pm = re.search(r"/(ata\d+)/", real)
+                    if not pm:
+                        continue
+                    try:
+                        spd = (ldir / "sata_spd").read_text(encoding="utf-8").strip()
+                    except OSError:
+                        continue
+                    sata_links[pm.group(1)] = spd
+            cmdline = Path("/proc/cmdline").read_text(encoding="utf-8").strip()
+            boot_id = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+            sataphy_path = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/llm-triage-host-watchdog")) / "sataphy.txt"
+            sataphy_current = parse_sataphy_dump(sataphy_path.read_text(encoding="utf-8")) if sataphy_path.exists() else {}
+            sata_state_path = (state_dir / "sata-phy-state.json") if state_dir is not None else None
+            prev_state: dict = {}
+            if sata_state_path is not None and sata_state_path.exists():
+                try:
+                    loaded = json.loads(sata_state_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        prev_state = loaded
+                except Exception:
+                    prev_state = {}
+            sata_lines, sata_issues, new_state = evaluate_sata_health(
+                sata_links, sataphy_current, prev_state, boot_id, cmdline
+            )
+            lines.extend(sata_lines)
+            issues.extend(sata_issues)
+            if sata_state_path is not None and new_state != prev_state:
+                tmp_state = sata_state_path.with_suffix(".json.tmp")
+                tmp_state.write_text(json.dumps(new_state, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+                os.replace(tmp_state, sata_state_path)
+        except Exception as exc:
+            issues.append(f"SATA health check error: {exc}")
 
         if issues:
             lines.append("health_issues:")
@@ -1345,7 +1537,7 @@ let
         client_env: Path,
         state_path: Path,
     ) -> None:
-        health_text, health_issues = collect_host_health()
+        health_text, health_issues = collect_host_health(state_dir=state_path.parent)
         raw_logs = collect_host_logs(args.since, args.lines)
         filtered_logs, suppressed, _, kept_lines = filter_host_logs(raw_logs)
 
@@ -1568,6 +1760,50 @@ let
             )
         )
         assert h_supp == 4 and h_kept == 2 and "ata2.00" in h_filt and "oom-killer" in h_filt, (h_supp, h_kept, h_filt)
+
+        assert parse_cmdline_sata_caps("root=fstab libata.force=3.0Gbps") == (3.0, {})
+        assert parse_cmdline_sata_caps("libata.force=1:3.0Gbps,3.00:1.5Gbps,noncq") == (None, {"ata1": 3.0, "ata3": 1.5})
+        assert parse_cmdline_sata_caps("libata.force=noncq") == (None, {})
+        sataphy_sample = "\n".join(
+            [
+                "=== DRIVE ata1 sdc ata-SSD_2.5_256GB_SATA_YS2025470000021661HP ===",
+                "SATA Phy Event Counters (GP Log 0x11)",
+                "ID      Size     Value  Description",
+                "0x0001  2            0  Command failed due to ICRC error",
+                "0x0009  2          356  Transition from drive PhyRdy to drive PhyNRdy",
+                "0x000a  2          566  Device-to-host register FISes sent due to a COMRESET",
+                "0x000b  2           67  CRC errors within host-to-device FIS",
+                "0x000d  2           67  Non-CRC errors within host-to-device FIS",
+                "=== DRIVE ata3 sdd ata-SSD_2.5_256GB_SATA_YS2025470000021000HP ===",
+                "0x0001  2            0  Command failed due to ICRC error",
+                "0x0009  2          253  Transition from drive PhyRdy to drive PhyNRdy",
+                "0x000b  2           20  CRC errors within host-to-device FIS",
+                "0x000d  2           20  Non-CRC errors within host-to-device FIS",
+            ]
+        )
+        parsed_phy = parse_sataphy_dump(sataphy_sample)
+        assert parsed_phy["ata-SSD_2.5_256GB_SATA_YS2025470000021661HP"]["counters"]["0x000b"] == 67
+        assert parsed_phy["ata-SSD_2.5_256GB_SATA_YS2025470000021000HP"]["port"] == "ata3"
+        links_sample = {"ata1": "6.0 Gbps", "ata3": "3.0 Gbps", "ata5": "<unknown>"}
+        _, s_iss1, s_st1 = evaluate_sata_health(links_sample, parsed_phy, {}, "boot-1", "")
+        assert len(s_iss1) == 1 and "ata3" in s_iss1[0] and "downshift" in s_iss1[0], s_iss1
+        _, s_iss2, s_st2 = evaluate_sata_health(links_sample, parsed_phy, s_st1, "boot-1", "")
+        assert s_iss2 == [], s_iss2
+        parsed_phy_inc = json.loads(json.dumps(parsed_phy))
+        parsed_phy_inc["ata-SSD_2.5_256GB_SATA_YS2025470000021661HP"]["counters"]["0x000b"] = 69
+        parsed_phy_inc["ata-SSD_2.5_256GB_SATA_YS2025470000021661HP"]["counters"]["0x0009"] = 357
+        _, s_iss3, s_st3 = evaluate_sata_health(links_sample, parsed_phy_inc, s_st2, "boot-1", "")
+        assert len(s_iss3) == 2 and any("0x000b" in i and "+2" in i for i in s_iss3) and any("0x0009" in i for i in s_iss3), s_iss3
+        parsed_phy_reboot = json.loads(json.dumps(parsed_phy_inc))
+        parsed_phy_reboot["ata-SSD_2.5_256GB_SATA_YS2025470000021661HP"]["counters"]["0x0009"] = 359
+        _, s_iss4, s_st4 = evaluate_sata_health({"ata1": "6.0 Gbps", "ata3": "6.0 Gbps"}, parsed_phy_reboot, s_st3, "boot-2", "")
+        assert s_iss4 == [], s_iss4
+        parsed_phy_reset = json.loads(json.dumps(parsed_phy_reboot))
+        parsed_phy_reset["ata-SSD_2.5_256GB_SATA_YS2025470000021661HP"]["counters"]["0x000b"] = 0
+        _, s_iss5, _ = evaluate_sata_health({"ata1": "3.0 Gbps", "ata3": "3.0 Gbps"}, parsed_phy_reset, s_st4, "boot-2", "libata.force=3.0Gbps")
+        assert s_iss5 == [], s_iss5
+        _, s_iss6, _ = evaluate_sata_health({"ata1": "3.0 Gbps", "ata3": "1.5 Gbps"}, parsed_phy_reset, s_st4, "boot-2", "libata.force=3.0Gbps")
+        assert len(s_iss6) == 1 and "ata3" in s_iss6[0] and "1.5 Gbps" in s_iss6[0], s_iss6
 
         print("llm-triage self-test OK")
         return 0
@@ -1804,6 +2040,9 @@ in
       Group = "llm-triage";
       SupplementaryGroups = [ "systemd-journal" ];
       StateDirectory = "llm-triage";
+      RuntimeDirectory = "llm-triage-host-watchdog";
+      RuntimeDirectoryMode = "0755";
+      ExecStartPre = "+${llmSataPhyProbeScript}";
       LoadCredential = [
         "llm.env:/etc/nixos/secrets/llm.env"
         "jellymail-client.env:/home/sid/.config/jellymail/client.env"

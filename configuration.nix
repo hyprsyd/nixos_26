@@ -68,7 +68,13 @@
       efi.canTouchEfiVariables = true;
     };
     kernelPackages = pkgs.linuxPackages; # Default LTS kernel (always supported by OpenZFS)
-    kernelParams = [ "btusb.enable_autosuspend=0" ];
+    # Disable AHCI LPM (med_power_with_dipm) and cap SATA Gen3 -> Gen2 (3.0Gbps) for uniform RAIDZ1 link stability
+    kernelParams = [
+      "btusb.enable_autosuspend=0"
+      "ahci.mobile_lpm_policy=1"
+      # shortcut: global 3.0Gbps SATA cap until ata1 cable/PSU 5V rail are verified; remove once 6.0Gbps scrubs cleanly
+      "libata.force=3.0Gbps"
+    ];
     supportedFilesystems = [ "zfs" ];
     zfs = {
       forceImportRoot = false;
@@ -177,6 +183,7 @@
       gnome-keyring
       zsh
       rtkit
+      smartmontools
     ];
   };
 
@@ -229,7 +236,8 @@
     fstrim.enable = true;
     zfs = {
       autoScrub.enable = true;
-      trim.enable = true;
+      # zhome uses pool-level autotrim=on; disable redundant weekly full-pool trim
+      trim.enable = false;
     };
     blueman.enable = true;
     postgresql = {
